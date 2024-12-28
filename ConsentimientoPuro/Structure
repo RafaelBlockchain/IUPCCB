@@ -1,0 +1,25 @@
+ConsentHub
+├── UserAccessRegistry
+├── RoleBasedAccessManager
+├── PrivacyConsentManager
+├── ConsentController
+├── Contratos Especializados
+│   ├── RealTimeConsentManager
+│   ├── TimeBoundConsentManager
+│   ├── PurposeSpecificConsentManager
+│   ├── GroupConsentManager
+│   ├── EmergencyConsentOverride
+│   ├── AnonymizedDataConsentManager
+│   ├── ParentalConsentManager
+│   ├── ThirdPartyConsentManager
+│   ├── RevocationAnalyticsManager
+│   ├── ConsentHistoryManager
+│   ├── MultiRegionConsentManager
+│   ├── DataAccessConsentManager
+│   ├── MachineLearningConsentManager
+│   ├── DynamicConsentManager
+├── CrossChainConsentManager
+├── BridgeAdapter
+├── ScalabilityHandler
+├── TransactionFeeManager
+└── FeeDistributionManager

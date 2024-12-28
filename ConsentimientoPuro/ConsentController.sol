@@ -1,139 +1,62 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.18;
+pragma solidity ^0.8.19;
 
-import "@openzeppelin/contracts/access/AccessControl.sol";
-import "@openzeppelin/contracts/security/Pausable.sol";
-import "@openzeppelin/contracts/utils/Counters.sol";
+import "@openzeppelin/contracts/access/Ownable.sol";
+import "./PrivacyConsentManager.sol";
 
-contract ConsentController is AccessControl, Pausable {
-    using Counters for Counters.Counter;
-
-    // Roles
-    bytes32 public constant ADMIN_ROLE = keccak256("ADMIN_ROLE");
-    bytes32 public constant AUDITOR_ROLE = keccak256("AUDITOR_ROLE");
-
-    // Consent structure
-    struct Consent {
-        address user;
-        string purpose;
-        string dataCategory;
-        bool granted;
-        uint256 timestamp;
-    }
-
-    // Mapping of user consent records
-    mapping(address => Consent[]) private userConsents;
-
-    // Consent ID tracker
-    Counters.Counter private consentCounter;
-
-    // Fee for registering consent
-    uint256 public consentFee = 0.07 ether;
+contract ConsentController is Ownable {
+    PrivacyConsentManager private privacyConsentManager;
 
     // Events
-    event ConsentGranted(
-        address indexed user,
-        uint256 indexed consentId,
-        string purpose,
-        string dataCategory,
-        uint256 timestamp
-    );
-    event ConsentRevoked(
-        address indexed user,
-        uint256 indexed consentId,
-        string purpose,
-        string dataCategory,
-        uint256 timestamp
-    );
+    event UserConsentUpdated(address indexed user, bool consentStatus, string details);
+    event UserConsentRevoked(address indexed user);
 
-    constructor() {
-        _setupRole(DEFAULT_ADMIN_ROLE, msg.sender);
-        _setupRole(ADMIN_ROLE, msg.sender);
+    // Mapping to track if a user has given consent for a specific action
+    mapping(address => bool) private userConsentStatus;
+
+    constructor(address _privacyConsentManager) {
+        require(_privacyConsentManager != address(0), "ConsentController: Invalid PrivacyConsentManager address");
+        privacyConsentManager = PrivacyConsentManager(_privacyConsentManager);
     }
 
-    /**
-     * @dev Grants consent for a specific purpose and data category.
-     */
-    function grantConsent(string memory purpose, string memory dataCategory) external payable whenNotPaused {
-        require(msg.value >= consentFee, "Insufficient fee provided");
+    // Function to grant consent for a user
+    function grantConsent(address user, string calldata consentDetails) external onlyOwner {
+        require(user != address(0), "ConsentController: Invalid user address");
 
-        userConsents[msg.sender].push(Consent({
-            user: msg.sender,
-            purpose: purpose,
-            dataCategory: dataCategory,
-            granted: true,
-            timestamp: block.timestamp
-        }));
+        // Grant consent via PrivacyConsentManager
+        privacyConsentManager.giveConsent(user, consentDetails);
 
-        uint256 consentId = consentCounter.current();
-        consentCounter.increment();
+        // Update user consent status
+        userConsentStatus[user] = true;
 
-        emit ConsentGranted(msg.sender, consentId, purpose, dataCategory, block.timestamp);
+        emit UserConsentUpdated(user, true, consentDetails);
     }
 
-    /**
-     * @dev Revokes a previously granted consent for a specific purpose and data category.
-     */
-    function revokeConsent(string memory purpose, string memory dataCategory) external whenNotPaused {
-        Consent[] storage consents = userConsents[msg.sender];
-        bool found = false;
+    // Function to revoke consent for a user
+    function revokeConsent(address user) external onlyOwner {
+        require(user != address(0), "ConsentController: Invalid user address");
 
-        for (uint256 i = 0; i < consents.length; i++) {
-            if (
-                keccak256(abi.encodePacked(consents[i].purpose)) == keccak256(abi.encodePacked(purpose)) &&
-                keccak256(abi.encodePacked(consents[i].dataCategory)) == keccak256(abi.encodePacked(dataCategory)) &&
-                consents[i].granted
-            ) {
-                consents[i].granted = false;
-                found = true;
+        // Revoke consent via PrivacyConsentManager
+        privacyConsentManager.revokeConsent(user);
 
-                emit ConsentRevoked(msg.sender, i, purpose, dataCategory, block.timestamp);
-                break;
-            }
-        }
+        // Update user consent status
+        userConsentStatus[user] = false;
 
-        require(found, "Consent not found or already revoked");
+        emit UserConsentRevoked(user);
     }
 
-    /**
-     * @dev Retrieves the full consent history of a specific user.
-     */
-    function getConsentHistory(address user) external view onlyRole(AUDITOR_ROLE) returns (Consent[] memory) {
-        return userConsents[user];
+    // Function to check if a user has consented
+    function hasUserConsented(address user) external view returns (bool) {
+        return userConsentStatus[user];
     }
 
-    /**
-     * @dev Allows the admin to update the consent fee.
-     */
-    function updateConsentFee(uint256 newFee) external onlyRole(ADMIN_ROLE) {
-        consentFee = newFee;
+    // Function to get the consent details of a user
+    function getUserConsentDetails(address user) external view returns (uint256 timestamp, string memory consentDetails) {
+        return privacyConsentManager.getConsentDetails(user);
     }
 
-    /**
-     * @dev Withdraws collected fees to a specified address.
-     */
-    function withdrawFees(address payable recipient) external onlyRole(ADMIN_ROLE) {
-        uint256 balance = address(this).balance;
-        recipient.transfer(balance);
+    // Function to check if consent is valid for a user
+    function isConsentValid(address user) external view returns (bool) {
+        return privacyConsentManager.isConsentValid(user);
     }
-
-    /**
-     * @dev Pauses all operations in the contract.
-     */
-    function pause() external onlyRole(ADMIN_ROLE) {
-        _pause();
-    }
-
-    /**
-     * @dev Resumes all operations in the contract.
-     */
-    function unpause() external onlyRole(ADMIN_ROLE) {
-        _unpause();
-    }
-
-    /**
-     * @dev Fallback to receive funds.
-     */
-    receive() external payable {}
 }
-

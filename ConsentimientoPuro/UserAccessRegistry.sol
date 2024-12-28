@@ -1,84 +1,94 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.0;
+pragma solidity ^0.8.19;
 
-contract UserAccessRegistry {
-    
-    address public owner;
-    uint256 public constant ACCESS_FEE = 0.07 ether; // Fee for each access-related operation
+import "@openzeppelin/contracts/access/Ownable.sol";
+import "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
-    struct User {
-        address userAddress;
-        string role;
-        bool isRegistered;
+// Interface for Role-based Access Manager
+interface IRoleBasedAccessManager {
+    function assignRole(address account, bytes32 role) external;
+    function revokeRole(address account, bytes32 role) external;
+    function hasRole(address account, bytes32 role) external view returns (bool);
+}
+
+contract UserAccessRegistry is Ownable {
+    using EnumerableSet for EnumerableSet.AddressSet;
+
+    // External contract reference
+    IRoleBasedAccessManager public roleManager;
+
+    // Mapping to store users
+    mapping(address => bool) public registeredUsers;
+
+    // Set of registered users
+    EnumerableSet.AddressSet private userList;
+
+    // Events
+    event UserRegistered(address indexed user);
+    event UserDeregistered(address indexed user);
+    event RoleAssigned(address indexed user, bytes32 role);
+    event RoleRevoked(address indexed user, bytes32 role);
+    event RoleManagerUpdated(address indexed newRoleManager);
+
+    // Constructor
+    constructor(address _roleManager) {
+        roleManager = IRoleBasedAccessManager(_roleManager);
     }
 
-    mapping(address => User) private users;
-    
-    event UserRegistered(address indexed user, string role);
-    event UserRemoved(address indexed user);
-    event RoleUpdated(address indexed user, string newRole);
+    // Function to register a new user
+    function registerUser(address user) external onlyOwner {
+        require(!registeredUsers[user], "UserAccessRegistry: User already registered");
 
-    modifier onlyOwner() {
-        require(msg.sender == owner, "Only the owner can execute this function.");
-        _;
+        registeredUsers[user] = true;
+        userList.add(user);
+
+        emit UserRegistered(user);
     }
 
-    modifier feePaid() {
-        require(msg.value == ACCESS_FEE, "Insufficient fee provided.");
-        _;
+    // Function to deregister a user
+    function deregisterUser(address user) external onlyOwner {
+        require(registeredUsers[user], "UserAccessRegistry: User not registered");
+
+        registeredUsers[user] = false;
+        userList.remove(user);
+
+        emit UserDeregistered(user);
     }
 
-    constructor() {
-        owner = msg.sender;
+    // Function to check if a user is registered
+    function isUserRegistered(address user) external view returns (bool) {
+        return registeredUsers[user];
     }
 
-    // Register a new user
-    function registerUser(address _userAddress, string memory _role) external payable feePaid {
-        require(!users[_userAddress].isRegistered, "User is already registered.");
-        
-        users[_userAddress] = User({
-            userAddress: _userAddress,
-            role: _role,
-            isRegistered: true
-        });
-        
-        emit UserRegistered(_userAddress, _role);
+    // Function to assign a role to a user
+    function assignRole(address user, bytes32 role) external onlyOwner {
+        require(registeredUsers[user], "UserAccessRegistry: User not registered");
+
+        roleManager.assignRole(user, role);
+        emit RoleAssigned(user, role);
     }
 
-    // Remove a registered user
-    function removeUser(address _userAddress) external payable feePaid {
-        require(users[_userAddress].isRegistered, "User is not registered.");
+    // Function to revoke a role from a user
+    function revokeRole(address user, bytes32 role) external onlyOwner {
+        require(registeredUsers[user], "UserAccessRegistry: User not registered");
 
-        delete users[_userAddress];
-
-        emit UserRemoved(_userAddress);
+        roleManager.revokeRole(user, role);
+        emit RoleRevoked(user, role);
     }
 
-    // Update the role of a user
-    function updateRole(address _userAddress, string memory _newRole) external payable feePaid {
-        require(users[_userAddress].isRegistered, "User is not registered.");
-
-        users[_userAddress].role = _newRole;
-
-        emit RoleUpdated(_userAddress, _newRole);
+    // Function to check if a user has a specific role
+    function hasRole(address user, bytes32 role) external view returns (bool) {
+        return roleManager.hasRole(user, role);
     }
 
-    // Check if a user is registered
-    function isUserRegistered(address _userAddress) external view returns (bool) {
-        return users[_userAddress].isRegistered;
+    // Function to update the Role Manager contract address
+    function updateRoleManager(address newRoleManager) external onlyOwner {
+        roleManager = IRoleBasedAccessManager(newRoleManager);
+        emit RoleManagerUpdated(newRoleManager);
     }
 
-    // Get the role of a user
-    function getUserRole(address _userAddress) external view returns (string memory) {
-        require(users[_userAddress].isRegistered, "User is not registered.");
-        return users[_userAddress].role;
+    // Function to get the list of all registered users
+    function getRegisteredUsers() external view returns (address[] memory) {
+        return userList.values();
     }
-
-    // Withdraw funds from the contract
-    function withdrawFunds() external onlyOwner {
-        payable(owner).transfer(address(this).balance);
-    }
-
-    // Fallback function to accept ETH
-    receive() external payable {}
 }

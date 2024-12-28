@@ -1,98 +1,75 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.18;
+pragma solidity ^0.8.19;
 
-import "@openzeppelin/contracts/access/AccessControl.sol";
-import "@openzeppelin/contracts/security/Pausable.sol";
-import "@openzeppelin/contracts/utils/math/SafeMath.sol";
+import "@openzeppelin/contracts/access/Ownable.sol";
+import "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
-contract RoleBasedAccessManager is AccessControl, Pausable {
-    using SafeMath for uint256;
+contract RoleBasedAccessManager is Ownable {
+    using EnumerableSet for EnumerableSet.AddressSet;
 
-    // Roles
+    // Define roles as constants (you can add more roles as needed)
     bytes32 public constant ADMIN_ROLE = keccak256("ADMIN_ROLE");
-    bytes32 public constant MANAGER_ROLE = keccak256("MANAGER_ROLE");
     bytes32 public constant USER_ROLE = keccak256("USER_ROLE");
+    bytes32 public constant MODERATOR_ROLE = keccak256("MODERATOR_ROLE");
 
-    // Tarifas
-    uint256 public constant ROLE_ASSIGNMENT_FEE_BNB = 0.07 ether;
-    uint256 public constant ROLE_ASSIGNMENT_FEE_PERCENT = 38; // 3.8%
+    // Mapping to store roles for each address
+    mapping(address => EnumerableSet.Bytes32Set) private userRoles;
 
-    // Eventos
-    event RoleAssigned(address indexed account, bytes32 role, uint256 timestamp);
-    event RoleRevoked(address indexed account, bytes32 role, uint256 timestamp);
+    // Mapping to store the addresses for each role
+    mapping(bytes32 => EnumerableSet.AddressSet) private roleMembers;
 
-    // Constructor
-    constructor() {
-        _setupRole(DEFAULT_ADMIN_ROLE, msg.sender);
-        _setupRole(ADMIN_ROLE, msg.sender);
+    // Events
+    event RoleAssigned(address indexed user, bytes32 role);
+    event RoleRevoked(address indexed user, bytes32 role);
+
+    // Function to assign a role to a user
+    function assignRole(address user, bytes32 role) external onlyOwner {
+        require(user != address(0), "RoleBasedAccessManager: Invalid user address");
+        require(!hasRole(user, role), "RoleBasedAccessManager: User already has this role");
+
+        userRoles[user].add(role);
+        roleMembers[role].add(user);
+
+        emit RoleAssigned(user, role);
     }
 
-    /**
-     * @dev Asigna un rol a una dirección específica.
-     * @param account Dirección a la que se asignará el rol.
-     * @param role Rol que se asignará.
-     */
-    function assignRole(address account, bytes32 role) external payable onlyRole(ADMIN_ROLE) whenNotPaused {
-        require(msg.value >= ROLE_ASSIGNMENT_FEE_BNB, "Insufficient BNB for role assignment");
-        require(account != address(0), "Invalid account address");
-        require(!hasRole(role, account), "Account already has this role");
+    // Function to revoke a role from a user
+    function revokeRole(address user, bytes32 role) external onlyOwner {
+        require(user != address(0), "RoleBasedAccessManager: Invalid user address");
+        require(hasRole(user, role), "RoleBasedAccessManager: User does not have this role");
 
-        _grantRole(role, account);
-        emit RoleAssigned(account, role, block.timestamp);
+        userRoles[user].remove(role);
+        roleMembers[role].remove(user);
+
+        emit RoleRevoked(user, role);
     }
 
-    /**
-     * @dev Revoca un rol de una dirección específica.
-     * @param account Dirección de la que se revocará el rol.
-     * @param role Rol que se revocará.
-     */
-    function revokeRole(address account, bytes32 role) external onlyRole(ADMIN_ROLE) whenNotPaused {
-        require(account != address(0), "Invalid account address");
-        require(hasRole(role, account), "Account does not have this role");
-
-        _revokeRole(role, account);
-        emit RoleRevoked(account, role, block.timestamp);
+    // Function to check if a user has a specific role
+    function hasRole(address user, bytes32 role) public view returns (bool) {
+        return userRoles[user].contains(role);
     }
 
-    /**
-     * @dev Verifica si una dirección tiene un rol específico.
-     * @param account Dirección que se verificará.
-     * @param role Rol que se verificará.
-     * @return bool Verdadero si la dirección tiene el rol, falso de lo contrario.
-     */
-    function hasRole(address account, bytes32 role) public view returns (bool) {
-        return super.hasRole(role, account);
+    // Function to get the list of users with a specific role
+    function getUsersByRole(bytes32 role) external view returns (address[] memory) {
+        uint256 length = roleMembers[role].length();
+        address[] memory users = new address[](length);
+
+        for (uint256 i = 0; i < length; i++) {
+            users[i] = roleMembers[role].at(i);
+        }
+
+        return users;
     }
 
-    /**
-     * @dev Pausa todas las operaciones del contrato.
-     */
-    function pause() external onlyRole(ADMIN_ROLE) {
-        _pause();
+    // Function to get the roles of a user
+    function getRoles(address user) external view returns (bytes32[] memory) {
+        uint256 length = userRoles[user].length();
+        bytes32[] memory roles = new bytes32[](length);
+
+        for (uint256 i = 0; i < length; i++) {
+            roles[i] = userRoles[user].at(i);
+        }
+
+        return roles;
     }
-
-    /**
-     * @dev Reanuda todas las operaciones del contrato.
-     */
-    function unpause() external onlyRole(ADMIN_ROLE) {
-        _unpause();
-    }
-
-    /**
-     * @dev Retira los fondos acumulados en el contrato.
-     * @param recipient Dirección que recibirá los fondos retirados.
-     */
-    function withdrawFunds(address payable recipient) external onlyRole(ADMIN_ROLE) {
-        require(recipient != address(0), "Invalid recipient address");
-        uint256 balance = address(this).balance;
-        require(balance > 0, "No funds to withdraw");
-
-        recipient.transfer(balance);
-    }
-
-    // Función para recibir BNB
-    receive() external payable {}
-
-    // Función de fallback
-    fallback() external payable {}
 }
